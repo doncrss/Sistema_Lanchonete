@@ -90,6 +90,8 @@ def update_product(db: Session, product_id: int, payload: ProdutoUpdate):
 def delete_product(db: Session, product_id: int):
     product = db.get(Produto, product_id)
     if not product: raise HTTPException(404, "Produto não encontrado.")
+    if db.query(ItemCombo).filter(ItemCombo.fk_produto == product_id).first():
+        raise HTTPException(409, "Produto incluído em um combo não pode ser excluído.")
     db.query(OpcaoVariacao).filter(OpcaoVariacao.fk_produto == product_id).delete(); db.delete(product)
     try: db.commit()
     except IntegrityError:
