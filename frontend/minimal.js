@@ -1,6 +1,14 @@
 const $ = (s) => document.querySelector(s);
 const money = new Intl.NumberFormat("pt-BR", {style:"currency",currency:"BRL"});
 const state = {products:[], cart:new Map(), category:"Todos", search:"", token:""};
+const statuses = {
+  recebido:"Recebido",
+  em_preparo:"Em preparo",
+  pronto:"Pronto",
+  saiu_para_entrega:"Saiu para entrega",
+  concluido:"Concluído",
+  cancelado:"Cancelado",
+};
 const esc = (v) => String(v).replace(/[&<>'"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[c]));
 async function api(path, options={}, admin=false){
   const h={"Content-Type":"application/json",...(options.headers||{})}; if(admin&&state.token) h["X-Admin-Token"]=state.token;
@@ -37,9 +45,24 @@ $("#admin-open").onclick=()=>{$("#admin-modal").showModal();const token=sessionS
 async function enterAdmin(token){state.token=token;sessionStorage.setItem("lanchotech-admin-token",token);try{await loadOrders();$("#admin-login").hidden=true;$("#admin-content").hidden=false}catch(e){$("#admin-error").textContent=e.message;state.token="";sessionStorage.removeItem("lanchotech-admin-token")}}
 $("#admin-login").onsubmit=e=>{e.preventDefault();enterAdmin(new FormData(e.target).get("token").trim())};
 $("#admin-logout").onclick=()=>{state.token="";sessionStorage.removeItem("lanchotech-admin-token");$("#admin-content").hidden=true;$("#admin-login").hidden=false};
-async function loadOrders(){const orders=await api("/api/pedidos",{},true);$("#admin-orders").innerHTML=orders.map(o=>`<article class="admin-order"><div class="admin-order-head"><span>#${o.id} · ${esc(o.cliente_nome)}</span><strong>${money.format(o.total)}</strong></div><div class="admin-order-meta">${esc(o.status)} · ${esc(o.local)}</div><select data-status="${o.id}"><option value="recebido">Recebido</option><option value="em_preparo">Em preparo</option><option value="pronto">Pronto</option><option value="saiu_para_entrega">Saiu para entrega</option><option value="concluido">Concluído</option><option value="cancelado">Cancelado</option></select></article>`).join("");}
+async function loadOrders(){
+  const orders=await api("/api/pedidos",{},true);
+  $("#admin-orders").innerHTML=orders.map(o=>`<article class="admin-order"><div class="admin-order-head"><span>#${o.id} · ${esc(o.cliente_nome)}</span><strong>${money.format(o.total)}</strong></div><div class="admin-order-meta">${esc(statuses[o.status]||o.status)} · ${esc(o.local)}</div><select data-status="${o.id}" aria-label="Atualizar status do pedido ${o.id}">${Object.entries(statuses).map(([value,label])=>`<option value="${value}"${value===o.status?" selected":""}>${label}</option>`).join("")}</select></article>`).join("");
+}
 $("#refresh-orders").onclick=loadOrders;
-$("#admin-orders").onchange=async e=>{if(!e.target.dataset.status)return;try{await api(`/api/pedidos/${e.target.dataset.status}/status`,{method:"PATCH",body:JSON.stringify({status:e.target.value})},true);toast("Status atualizado!");loadOrders()}catch(err){toast(err.message)}};
+$("#admin-orders").onchange=async e=>{
+  const select=e.target.closest("[data-status]");
+  if(!select)return;
+  select.disabled=true;
+  try{
+    await api(`/api/pedidos/${select.dataset.status}/status`,{method:"PATCH",body:JSON.stringify({status:select.value})},true);
+    toast("Status atualizado!");
+  }catch(err){
+    toast(err.message);
+  }finally{
+    try{await loadOrders()}catch(err){toast(err.message)}
+  }
+};
 async function loadAdminProducts(){const ps=await api("/api/produtos");$("#admin-products").innerHTML=ps.map(p=>`<article class="admin-product"><strong>${esc(p.nome)}</strong><span>${esc(p.tipo)} · ${money.format(p.preco)}</span>${p.combo_id?`<button class="delete-product" data-delete-combo="${p.combo_id}">Excluir combo</button>`:`<button class="delete-product" data-delete-product="${p.id}">Excluir</button>`}</article>`).join("")+`<form id="product-form" class="product-form"><h3>Novo produto</h3><div class="product-form-fields"><label class="field-label">Nome<input name="nome" required></label><label class="field-label">Categoria<input name="tipo" required></label><label class="field-label">Preço<input name="preco" type="number" step="0.01" required></label></div><button class="button button-primary">Adicionar</button></form>`;}
 $("#products-tab").onclick=async()=>{$("#orders-pane").hidden=true;$("#products-pane").hidden=false;$("#combos-pane").hidden=true;$("#suppliers-pane").hidden=true;$("#orders-tab").classList.remove("active");$("#combos-tab").classList.remove("active");$("#suppliers-tab").classList.remove("active");$("#products-tab").classList.add("active");await loadAdminProducts()};
 $("#orders-tab").onclick=()=>{$("#orders-pane").hidden=false;$("#products-pane").hidden=true;$("#combos-pane").hidden=true;$("#suppliers-pane").hidden=true;$("#orders-tab").classList.add("active");$("#products-tab").classList.remove("active");$("#combos-tab").classList.remove("active");$("#suppliers-tab").classList.remove("active")};
